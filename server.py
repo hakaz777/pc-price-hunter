@@ -33,7 +33,7 @@ async def req(method: str, url: str, **kw):
         return await c.request(method, url, **kw)
 
 async def ai_json(prompt: str) -> dict:
-    models = ["openrouter/free", "z-ai/glm-5.2:free", "meta-llama/llama-3.3-70b-instruct:free"]
+    models = ["openrouter/free", "google/gemma-3-27b-it:free", "deepseek/deepseek-r1-0528:free", "qwen/qwen3-32b:free"]
     last_err = ""
     for m_name in models:
         try:
