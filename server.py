@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
     finally:
         await _HTTP.aclose()
 
-app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="12.1.1", lifespan=lifespan)
+app = FastAPI(title="AI PC Builder & Lowest Global Hardware Price Agent", description="Compares 5-part DIY PC build vs Prebuilt PC prices across global stores (US, EU, Latvia, CIS) and finds lowest hardware deals ($0.05 USDC).", version="12.1.1", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], expose_headers=["X-PAYMENT-RESPONSE"])
 
 class SearchRequest(BaseModel):
