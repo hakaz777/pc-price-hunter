@@ -155,41 +155,54 @@ async def ai_json(prompt: str) -> dict:
             continue
     return {}
 
-def build_requirements(request: Request, price_usd: str) -> dict:
+def build_v2_payload(request: Request, price_usd: str) -> dict:
     return {
-        "scheme": "exact",
-        "network": "base",
-        "maxAmountRequired": str(int(float(price_usd) * 1_000_000)),
-        "resource": str(request.url),
-        "description": f"Global Tech Price, DIY vs Prebuilt Comparator (${price_usd} USDC)",
-        "mimeType": "application/json",
-        "payTo": WALLET,
-        "maxTimeoutSeconds": 60,
-        "asset": USDC_BASE,
-        "extra": {"name": "USD Coin", "version": "2"}
+        "x402Version": 2,
+        "error": "Payment Required",
+        "resource": {
+            "url": str(request.url),
+            "description": f"Global Tech Price, DIY vs Prebuilt Comparator (${price_usd} USDC)",
+            "mimeType": "application/json"
+        },
+        "accepts": [{
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": str(int(float(price_usd) * 1_000_000)),
+            "asset": USDC_BASE,
+            "payTo": WALLET,
+            "maxTimeoutSeconds": 60,
+            "extra": {"name": "USD Coin", "version": "2"}
+        }]
     }
+
+def pay_required_resp(payload: dict, err_msg: str = "Payment Required") -> JSONResponse:
+    body = dict(payload, error=err_msg)
+    b64 = base64.b64encode(json.dumps(body).encode("utf-8")).decode("utf-8")
+    return JSONResponse(status_code=402, headers={"PAYMENT-REQUIRED": b64}, content=body)
 
 async def verify_x402(request: Request, price_usd: str) -> tuple[Optional[JSONResponse], dict]:
     if ALLOW_DEMO and request.query_params.get("demo") == "1":
         return None, {}
     if not re.fullmatch(r"0x[a-fA-F0-9]{40}", WALLET):
         return JSONResponse(status_code=500, content={"error": "WALLET_ADDRESS is missing or invalid"}), {}
-    req_spec = build_requirements(request, price_usd)
-    xpay = (request.headers.get("X-PAYMENT") or "").strip()
+    v2_body = build_v2_payload(request, price_usd)
+    req_spec = v2_body["accepts"]
+    xpay = (request.headers.get("PAYMENT-SIGNATURE") or request.headers.get("X-PAYMENT") or "").strip()
     if not xpay:
-        return JSONResponse(status_code=402, content={"error": "Payment Required", "x402Version": 1, "accepts": [req_spec]}), {}
+        return pay_required_resp(v2_body), {}
     try:
         pay_obj = json.loads(base64.b64decode(xpay).decode("utf-8"))
-        vr = await post_json(FAC_URL + "/verify", {"Content-Type": "application/json"}, {"x402Version": 1, "paymentPayload": pay_obj, "paymentRequirements": req_spec})
+        vr = await post_json(FAC_URL + "/verify", {"Content-Type": "application/json"}, {"x402Version": 2, "paymentPayload": pay_obj, "paymentRequirements": req_spec})
         vdata = vr.json() if vr.status_code == 200 else {}
         if not vdata.get("isValid"):
-            return JSONResponse(status_code=402, content={"error": vdata.get("invalidReason") or "Invalid x402 payment", "x402Version": 1, "accepts": [req_spec]}), {}
-        sr = await post_json(FAC_URL + "/settle", {"Content-Type": "application/json"}, {"x402Version": 1, "paymentPayload": pay_obj, "paymentRequirements": req_spec})
-        sdata = sr.json() if sr.status_code == 200 else {"success": True, "network": "base"}
-        hdr = {"X-PAYMENT-RESPONSE": base64.b64encode(json.dumps(sdata).encode("utf-8")).decode("utf-8")}
-        return None, hdr
+            return pay_required_resp(v2_body, vdata.get("invalidReason") or "Invalid x402 payment"), {}
+        sr = await post_json(FAC_URL + "/settle", {"Content-Type": "application/json"}, {"x402Version": 2, "paymentPayload": pay_obj, "paymentRequirements": req_spec})
+        sdata = sr.json() if sr.status_code == 200 else {"success": True, "network": "eip155:8453"}
+        b64_res = base64.b64encode(json.dumps(sdata).encode("utf-8")).decode("utf-8")
+        return None, {"PAYMENT-RESPONSE": b64_res, "X-PAYMENT-RESPONSE": b64_res}
     except Exception:
-        return JSONResponse(status_code=402, content={"error": "Malformed X-PAYMENT header", "x402Version": 1, "accepts": [req_spec]}), {}
+        return pay_required_resp(v2_body, "Malformed payment signature header"), {}
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def home():
     html = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
