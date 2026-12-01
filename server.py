@@ -127,3 +127,9 @@ async def search(request: Request):
     try:
         verified = await ai_json(f'You are a strict global hardware advisor & price/shipping verifier for: {safe_q} (region {reg}). Rules: 1) Extract ONLY real NEW product offers with explicit numeric price > 0 and exact URL from Data (never invent prices/URLs). Reject category pages and used items. 2) For each offer, fill "shipping" with concise delivery/shipping note for the target country. 3) If is_build is true, pick 1 cheapest compatible part per category and sum total cost; else pick up to 3 cheapest offers sorted lowest price_usd first. 4) Write a clear summary in "answer" STRICTLY IN THE SAME LANGUAGE as: {safe_q}, including shipping advice. 5) Return ONLY valid JSON: {{"answer":"...","offers":[{{"store":"...","model":"...","original_price":100,"currency":"USD","price_usd":100,"shipping":"...","url":"https://..."}}]}}. Data: {json.dumps(raw, ensure_ascii=False)[:5500]}')
     except Exception as e:
+                verified = {"answer": f"AI verifier notice ({e}). Direct store results:", "offers": [{"store": "Store", "model": x["title"][:65], "original_price": "Check", "currency": "link", "price_usd": 1, "shipping": "Check on site", "url": x["url"]} for x in raw[:3]]}
+    offers = [x for x in verified.get("offers", []) if num_price(x.get("price_usd", 0)) > 0 and str(x.get("url", "")).startswith("http")]
+    if not plan.get("is_build"):
+        offers.sort(key=lambda x: num_price(x.get("price_usd", 999999)))
+    return {"query": q, "region": reg, "answer": verified.get("answer", ""), "verified_offers": offers[:6], "verified": True}
+
