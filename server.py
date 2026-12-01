@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="5.0.1")
+app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="5.0.2")
 
 WALLET = os.getenv("WALLET_ADDRESS", "").strip()
 SERPER_KEY = os.getenv("SERPER_API_KEY", "").strip()
@@ -66,10 +66,10 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 .price{font-size:19px;font-weight:700;color:#3fb950;margin:6px 0}a{color:#58a6ff;text-decoration:none;font-size:14px}
 .ship{font-size:12px;color:#d2a8ff;margin-bottom:6px}.meta{font-size:12px;color:#8b949e;margin-top:16px}</style></head><body>
 <h1>🤖 Global Tech, PC Builder & Shipping Agent (x402)</h1>
-<div class="sub">Real-time Google Shopping prices, cheapest PC builds & international shipping (US, EU, Asia, CIS)</div>
+<div class="sub">Real-time Google Shopping prices, compatible PC builds & international shipping (US, EU, Asia, CIS)</div>
 <div class="bar"><input id="q" placeholder="Ask anything: RTX 4060 best price in USA, собери ПК за 1000$, RTX 5070 in Germany..." onkeydown="if(event.key==='Enter')go()">
 <button id="btn" onclick="go()">Search / Найти</button></div><div id="out"></div>
-<div class="meta">Online (v5.0.1) | Base USDC | Wallet: """ + WALLET + """</div><script>
+<div class="meta">Online (v5.0.2) | Base USDC | Wallet: """ + WALLET + """</div><script>
 async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
 const b=document.getElementById('btn'),o=document.getElementById('out');b.disabled=true;
 o.innerHTML='<div class="box">⚡ Scanning live Google Shopping prices & shipping across stores...</div>';
@@ -88,12 +88,12 @@ async def health(): return {"ok": True}
 
 @app.get("/.well-known/x402")
 async def wk():
-    return {"x402Version": 1, "name": "Global Tech & Price Agent", "payTo": WALLET, "network": "base", "currency": "USDC", "endpoints": [{"path": "/api/search", "method": "POST", "price": "0.05", "description": "Real-time Google Shopping price finder, full PC builder & shipping checker"}]}
+    return {"x402Version": 1, "name": "Global Tech & Price Agent", "payTo": WALLET, "network": "base", "currency": "USDC", "endpoints": [{"path": "/api/search", "method": "POST", "price": "0.05", "description": "Real-time Google Shopping price finder, compatible PC builder & shipping checker"}]}
 
 @app.get("/llms.txt", response_class=PlainTextResponse)
 @app.get("/SKILL.md", response_class=PlainTextResponse)
 async def skill():
-    return "# Global Tech & Price Agent (x402)\nFinds real-time lowest Google Shopping prices, builds full PCs & checks shipping globally. POST /api/search ($0.05 USDC on Base)."
+    return "# Global Tech & Price Agent (x402)\nFinds real-time lowest Google Shopping prices, builds compatible PCs & checks shipping globally. POST /api/search ($0.05 USDC on Base)."
 
 @app.post("/api/search")
 async def search(request: Request):
@@ -107,8 +107,8 @@ async def search(request: Request):
     if not q: raise HTTPException(400, "Empty query")
     if not SERPER_KEY: raise HTTPException(500, "SERPER_API_KEY is missing in Render Environment")
     safe_q = q.replace('"', "'")
-       try:
-        plan = await ai_json('Analyze this hardware request and return ONLY JSON: {"gl":"2-letter Google country code like us, de, fr, it, lv, kz, sg, jp","queries":["1 to 4 exact English product models"],"is_build":true/false}. Rules: if is_build=true, CPU and Motherboard MUST match socket (e.g. Ryzen 5 5600 + B550, or Intel i5-12400F + B760M) and put 4 compatible parts (CPU, GPU, Motherboard, RAM+SSD) in queries. Map CIS/СНГ->kz, Latvia->lv, Germany/EU/EUR->de, France->fr, Italy->it, Asia->sg, else us. User: ' + safe_q)
+    try:
+        plan = await ai_json('Analyze this hardware request and return ONLY JSON: {"gl":"2-letter Google country code like us, de, fr, it, lv, kz, sg, jp","queries":["1 to 4 exact English product models"],"is_build":true/false}. Rules: if is_build=true, CPU and Motherboard MUST match socket (e.g. Ryzen 5 5600 + B550, or Intel i5-12400F + B760M) and put 4 compatible parts (CPU, GPU, Motherboard, RAM+SSD) in queries. Map CIS->kz, Latvia->lv, Germany/EU/EUR->de, France->fr, Italy->it, Asia->sg, else us. User: ' + safe_q)
     except Exception:
         plan = {"gl": "us", "queries": [safe_q], "is_build": False}
     gl = str(plan.get("gl", "us")).lower()[:2] or "us"
