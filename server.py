@@ -27,7 +27,7 @@ CACHE_TTL = 600
 _CACHE: dict[str, dict] = {}
 _HTTP: Optional[httpx.AsyncClient] = None
 
-BAD_HOSTS = ("youtube.", "youtu.be", "reddit.", "wikipedia.", "tomshardware.", "techpowerup.", "notebookcheck.", "pcpartpicker.", "userbenchmark.", "quora.", "forbes.", "ign.", "pcgamer.", "overclockers.", "ixbt.", "habr.")
+BAD_HOSTS = ("youtube.", "youtu.be", "reddit.", "wikipedia.", "tomshardware.", "techpowerup.", "notebookcheck.", "pcpartpicker.", "userbenchmark.", "quora.", "forbes.", "ign.", "pcgamer.", "overclockers.", "ixbt.", "habr.", "cpubenchmark.", "camelcamelcamel.", "pangoly.", "versus.", "nanoreview.", "://nvidia.com")
 BAD_WORDS = ("used", "refurbished", "renewed", "open box", "for parts", "б/у", "уценка", "replacement fan", "cooling fan", "waterblock", "gpu bracket", "riser cable", "backplate", "empty box", "box only", "кулер для", "вентилятор для", "водоблок", "кронштейн", "райзер", "коробка от")
 CAT_PATHS = ("/p/pl", "/b/", "/c/", "/s?", "/search", "/category", "/collections", "/gp/browse", "/sch/", "/wholesale")
 SINGLE_PART_START = ("graphics card ", "video card ", "motherboard ", "power supply ", "case only ", "видеокарта ", "материнская плата ", "блок питания ", "корпус ")
@@ -308,9 +308,8 @@ async def search(req_body: SearchRequest, request: Request):
                         break
             if len(out) < 2:
                 amz_q = f'"{kw}" "$" site' + chr(58) + 'amazon.com'
-                gen_q = f'{kw} buy price $ -site' + chr(58) + 'amazon.com'
+                gen_q = f'{kw} "add to cart" $ -site' + chr(58) + 'amazon.com'
                 r_us = await post_json(SR_URL, sp_hdrs, {"q": amz_q if "amazon" in safe_q.lower() else gen_q, "gl": "us", "num": 10})
-
                 for it in (r_us.json().get("organic", []) if r_us.status_code == 200 else []):
                     lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
                     txt_b = str(it.get("snippet", "")) + " " + ttl
