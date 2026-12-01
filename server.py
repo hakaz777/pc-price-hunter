@@ -107,8 +107,8 @@ async def search(request: Request):
     if not q: raise HTTPException(400, "Empty query")
     if not SERPER_KEY: raise HTTPException(500, "SERPER_API_KEY is missing in Render Environment")
     safe_q = q.replace('"', "'")
-    try:
-        plan = await ai_json('Analyze this hardware request and return ONLY JSON: {"gl":"2-letter country code like us, de, fr, it, jp, sg, lv, ru","queries":["1 to 4 exact English product models"],"is_build":true/false}. Rules: if user asks for a PC under a budget, set is_build=true and put 4 best-value parts (CPU, GPU, Motherboard, RAM+SSD) in queries. Default gl="us" unless another country/currency is requested (EUR->de, RUB->ru). User: ' + safe_q)
+       try:
+        plan = await ai_json('Analyze this hardware request and return ONLY JSON: {"gl":"2-letter Google country code like us, de, fr, it, lv, kz, sg, jp","queries":["1 to 4 exact English product models"],"is_build":true/false}. Rules: if is_build=true, CPU and Motherboard MUST match socket (e.g. Ryzen 5 5600 + B550, or Intel i5-12400F + B760M) and put 4 compatible parts (CPU, GPU, Motherboard, RAM+SSD) in queries. Map CIS/СНГ->kz, Latvia->lv, Germany/EU/EUR->de, France->fr, Italy->it, Asia->sg, else us. User: ' + safe_q)
     except Exception:
         plan = {"gl": "us", "queries": [safe_q], "is_build": False}
     gl = str(plan.get("gl", "us")).lower()[:2] or "us"
