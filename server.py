@@ -109,7 +109,7 @@ def ship_cost(val) -> float:
 
 def is_clean(title: str, url: str, prebuilt_only: bool = False) -> bool:
     tl, ul = title.strip().lower(), url.strip().lower()
-    if not ul.startswith("http") or G_DOM in ul:
+        if not ul.startswith("http"):
         return False
     if any(b in ul for b in BAD_HOSTS) or any(cp in ul for cp in CAT_PATHS) or any(w in tl for w in BAD_WORDS):
         return False
@@ -299,7 +299,7 @@ async def search(req_body: SearchRequest, request: Request):
                     for it in (r.json().get("shopping", []) if r.status_code == 200 else []):
                         raw_s = str(it.get("price", ""))
                         usd_p = to_usd(raw_s, num_price(raw_s))
-                        lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
+                        lnk, ttl = str(it.get("link") or it.get("product_link") or ""), str(it.get("title", kw))
                         deliv = str(it.get("delivery", "Standard shipping"))
                         if min_p <= usd_p <= max_p and is_clean(ttl, lnk, prebuilt_only):
                             tot = round(usd_p + ship_cost(deliv), 2)
