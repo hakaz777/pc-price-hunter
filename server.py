@@ -1,16 +1,17 @@
 import os, base64, asyncio, json, httpx
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="PC, GPU & Electronics Price Hunter x402", version="2.3.0")
+app = FastAPI(title="PC, GPU & Electronics Price Hunter x402", version="2.4.0")
 
 WALLET = os.getenv("WALLET_ADDRESS", "")
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "")
 GROQ_KEY = os.getenv("GROQ_API_KEY", "")
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")
 
+H = "https://"
 PRICES = {"/api/search": "0.05", "/api/page-analyze": "0.03", "/api/fx": "0.002", "/api/encode-url": "0.002"}
 
 async def safe_request(method: str, url: str, retries: int = 3, **kwargs):
@@ -45,11 +46,11 @@ async def ai_clean_offers(query: str, raw_results: list):
     )
     if GROQ_KEY:
         try:
-            r = await safe_request("POST", "https://groq.com",
+            r = await safe_request("POST", H + "api." + "groq.com" + "/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
                 json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "temperature": 0.0})
             if r.status_code == 200:
-                txt = r.json()["choices"][0]["message"]["content"].strip()
+                txt = r.json()["choices"]["message"]["content"].strip()
                 txt = txt.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                 offers = json.loads(txt)
                 offers.sort(key=lambda x: float(x.get("price_usd", 999999)))
@@ -57,11 +58,11 @@ async def ai_clean_offers(query: str, raw_results: list):
         except Exception: pass
     if GEMINI_KEY:
         try:
-            r = await safe_request("POST", f"https://googleapis.com{GEMINI_KEY}",
+            r = await safe_request("POST", f"{H}://googleapis.com{GEMINI_KEY}",
                 headers={"Content-Type": "application/json"},
                 json={"contents": [{"parts": [{"text": prompt}]}]})
             if r.status_code == 200:
-                txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                txt = r.json()["candidates"]["content"]["parts"]["text"].strip()
                 txt = txt.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                 offers = json.loads(txt)
                 offers.sort(key=lambda x: float(x.get("price_usd", 999999)))
@@ -69,9 +70,58 @@ async def ai_clean_offers(query: str, raw_results: list):
         except Exception: pass
     return {"engine": "fallback", "cheapest_top3": []}
 
-@app.get("/")
-async def root():
-    return {"status": "online", "agent": "PC, GPU & Electronics Price Hunter x402", "version": "2.3.0", "network": "Base USDC", "wallet": WALLET}
+@app.get("/", response_class=HTMLResponse)
+async def home():
+    return """<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PC & GPU Price Hunter x402</title>
+<style>
+  body{background:#0d1117;color:#e6edf3;font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:0 auto;padding:24px}
+  h1{font-size:22px;margin-bottom:6px;color:#58a6ff}
+  .sub{font-size:13px;color:#8b949e;margin-bottom:20px}
+  .bar{display:flex;gap:10px;margin-bottom:20px}
+  input{flex:1;padding:12px 14px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#fff;font-size:16px}
+  button{padding:12px 20px;border-radius:8px;border:none;background:#238636;color:#fff;font-weight:600;cursor:pointer;font-size:15px}
+  button:disabled{opacity:0.5;cursor:wait}
+  .card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:16px;margin-bottom:12px}
+  .rank{display:inline-block;background:#1f6feb;color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:12px;margin-right:8px}
+  .price{font-size:20px;font-weight:700;color:#3fb950;margin:8px 0}
+  a{color:#58a6ff;text-decoration:none;font-size:14px}
+  .meta{font-size:12px;color:#8b949e;margin-top:16px}
+</style>
+</head>
+<body>
+  <h1>🔍 PC, GPU & Electronics Price Hunter (x402)</h1>
+  <div class="sub">ИИ-агент поиска самых дешёвых НОВЫХ комплектующих по Топ-10 площадкам мира и СНГ</div>
+  <div class="bar">
+    <input id="q" placeholder="Например: RTX 5070, Ryzen 7 7800X3D, iPhone 16 Pro..." onkeydown="if(event.key==='Enter')go()">
+    <button id="btn" onclick="go()">Найти дешевле</button>
+  </div>
+  <div id="out"></div>
+  <div class="meta">Статус: Online (v2.4.0) | Сеть: Base USDC | Кошелёк: """ + WALLET + """</div>
+<script>
+async function go(){
+  const q=document.getElementById('q').value.trim(); if(!q)return;
+  const btn=document.getElementById('btn'), out=document.getElementById('out');
+  btn.disabled=true; out.innerHTML='<div class="card">⏳ Агент опрашивает магазины и сравнивает цены...</div>';
+  try{
+    const r=await fetch('/api/search?demo=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
+    const d=await r.json();
+    const list=(d.best_deals&&d.best_deals.cheapest_top3)||[];
+    if(!list.length){out.innerHTML='<div class="card">⚠️ Точных предложений с ценой не найдено. Попробуй уточнить модель.</div>';return;}
+    out.innerHTML=list.map((x,i)=>`<div class="card">
+      <div><span class="rank">#${i+1} Самый дешёвый</span><b>${x.store||'Магазин'}</b> — ${x.model||q}</div>
+      <div class="price">${x.original_price||x.price_usd} ${x.currency||'USD'} <span style="font-size:13px;color:#8b949e">(~$${x.price_usd} USD)</span></div>
+      <a href="${x.url}" target="_blank">Открыть предложение в магазине →</a>
+    </div>`).join('');
+  }catch(e){out.innerHTML='<div class="card">Ошибка запроса: '+e+'</div>';}
+  finally{btn.disabled=false;}
+}
+</script>
+</body>
+</html>"""
 
 @app.get("/health")
 async def health(): return {"ok": True}
@@ -95,7 +145,7 @@ async def skill_doc():
 async def fx(request: Request, from_curr: str = "EUR", to_curr: str = "USD", amount: float = 1.0):
     p = check_x402_payment(request, PRICES["/api/fx"])
     if p: return p
-    r = await safe_request("GET", f"https://frankfurter.app{amount}&from={from_curr.upper()}&to={to_curr.upper()}")
+    r = await safe_request("GET", f"{H}api.frankfurter.app/latest?amount={amount}&from={from_curr.upper()}&to={to_curr.upper()}")
     if r.status_code != 200: raise HTTPException(400, "Unsupported currency")
     return r.json()
 
@@ -115,7 +165,7 @@ async def analyze(request: Request):
     d = await request.json()
     u = d.get("url", "")
     if not u: raise HTTPException(400, "Missing url")
-    r = await safe_request("GET", f"https://jina.ai{u}")
+    r = await safe_request("GET", f"{H}r.jina.ai/{u}")
     if r.status_code != 200: raise HTTPException(404, "Page unreachable")
     return {"url": u, "markdown_extract": r.text[:6000]}
 
@@ -127,8 +177,3 @@ async def search(request: Request):
     q = d.get("query", "").strip()
     if not q: raise HTTPException(400, "Empty query")
     domains = ["amazon.com", "amazon.de", "newegg.com", "aliexpress.com", "ebay.com", "idealo.de", "geizhals.eu", "bestbuy.com", "ozon.ru", "dns-shop.ru"]
-    tr = await safe_request("POST", "https://" + "api." + "tavily.com" + "/search", json={"api_key": TAVILY_KEY, "query": f"{q} buy price in stock", "search_depth": "advanced", "include_domains": domains, "max_results": 8})
-    res = tr.json().get("results", []) if tr.status_code == 200 and tr.text else []
-    if not res: raise HTTPException(404, "No verified offers found")
-    ai_res = await ai_clean_offers(q, res)
-    return {"query": q, "best_deals": ai_res, "verified": True}
