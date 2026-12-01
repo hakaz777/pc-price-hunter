@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
     finally:
         await _HTTP.aclose()
 
-app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="12.1.0", lifespan=lifespan)
+app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="12.1.1", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], expose_headers=["X-PAYMENT-RESPONSE"])
 
 class SearchRequest(BaseModel):
@@ -190,7 +190,6 @@ async def verify_x402(request: Request, price_usd: str) -> tuple[Optional[JSONRe
         return None, hdr
     except Exception:
         return JSONResponse(status_code=402, content={"error": "Malformed X-PAYMENT header", "x402Version": 1, "accepts": [req_spec]}), {}
-
 @app.get("/", response_class=HTMLResponse)
 async def home():
     html = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -206,7 +205,7 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 <div class="sub">Compares DIY 5-part build vs Prebuilt PC prices across global stores (US, EU, Latvia, Asia, AliExpress RU, Ozon & WB)</div>
 <div class="bar"><input id="q" placeholder="Ask anything: лучший ПК за 1000$, RTX 4060 best price in Latvia, gaming PC for $1000..." onkeydown="if(event.key==='Enter')go()">
 <button id="btn" onclick="go()">Search / Найти</button></div><div id="out"></div>
-<div class="meta">Online (v12.1.0) | Base USDC | Wallet: """ + WALLET + """</div><script>
+<div class="meta">Online (v12.1.1) | Base USDC | Wallet: """ + WALLET + """</div><script>
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const escUrl=u=>{const s=String(u||'').trim();return(s.startsWith('http://')||s.startsWith('https://'))?s.replace(/"/g,'%22'):'#';};
 async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
@@ -225,7 +224,7 @@ o.innerHTML=(ans+cards)||'<div class="box">⚠️ No verified offers found.</div
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "version": "12.1.0", "cache_items": len(_CACHE)}
+    return {"ok": True, "version": "12.1.1", "cache_items": len(_CACHE)}
 
 @app.get("/.well-known/x402")
 async def wk():
@@ -234,7 +233,7 @@ async def wk():
 @app.get("/llms.txt", response_class=PlainTextResponse)
 @app.get("/SKILL.md", response_class=PlainTextResponse)
 async def skill():
-    return "# Global Tech & Price Agent (x402 v12.1.0)\nCompares DIY 5-part PC build vs Prebuilt PC prices across top stores globally (US, EU, Latvia, Asia, AliExpress RU, Ozon & Wildberries). POST /api/search with JSON {\"query\":\"...\"} ($0.05 USDC on Base)."
+    return "# Global Tech & Price Agent (x402 v12.1.1)\nCompares DIY 5-part PC build vs Prebuilt PC prices across top stores globally (US, EU, Latvia, Asia, AliExpress RU, Ozon & Wildberries). POST /api/search with JSON {\"query\":\"...\"} ($0.05 USDC on Base)."
 
 @app.post("/api/search", response_model=SearchResponse)
 async def search(req_body: SearchRequest, request: Request):
@@ -282,7 +281,7 @@ async def search(req_body: SearchRequest, request: Request):
                         dom = urlparse(lnk).netloc.replace("www.", "") or "Marketplace"
                         out.append({"store": dom, "title": ttl, "price_raw": raw_pr, "price_usd": usd_p or None, "total_usd": usd_p or None, "shipping": "Доставка в РФ / СНГ (AliExpress / Ozon / WB)", "url": lnk})
             if len(out) < 2 and gl == "lv":
-                r_lv = await post_json(SR_URL, sp_hdrs, {"q": f'(site:1a.lv/p/ OR site:rdveikals.lv/products/ OR site:dateks.lv/cenas/ OR site:220.lv/) {kw}', "gl": "lv", "num": 8})
+                r_lv = await post_json(SR_URL, sp_hdrs, {"q": f'(site:1a.lv OR site:rdveikals.lv OR site:dateks.lv OR site:220.lv) {kw}', "gl": "lv", "num": 8})
                 for it in (r_lv.json().get("organic", []) if r_lv.status_code == 200 else []):
                     lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
                     txt_b = str(it.get("snippet", "")) + " " + ttl
