@@ -160,3 +160,5 @@ async def well_known():
 @app.get("/llms.txt", response_class=PlainTextResponse)
 @app.get("/SKILL.md", response_class=PlainTextResponse)
 async def skill_doc():
+    return "# PC, GPU & Electronics Price Hunter (Web4 x402)"
+
