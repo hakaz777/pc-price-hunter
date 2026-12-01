@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="PC, GPU & Electronics Price Hunter x402", version="2.4.0")
+app = FastAPI(title="PC, GPU & Electronics Price Hunter x402", version="2.5.0")
 
 WALLET = os.getenv("WALLET_ADDRESS", "")
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "")
@@ -35,13 +35,32 @@ def check_x402_payment(request: Request, price_usd: str):
         })
     return None
 
-async def ai_clean_offers(query: str, raw_results: list):
+async def smart_search_query(user_query: str) -> str:
+    if not GROQ_KEY:
+        return user_query
     prompt = (
-        f"You are a strict global PC hardware price-comparison engine. User query (any language): '{query}'. "
+        f"Convert this user shopping request into a concise English hardware search query (2 to 5 words, specific best model names for the budget if no model is given). "
+        f"Examples: 'лучшая видеокарта за 30 тыс рублей' -> 'RTX 4060 RX 7600', 'дешевый процессор для игр' -> 'Ryzen 5 7500F', 'RTX 5070' -> 'RTX 5070'. "
+        f"Return ONLY the search keywords, nothing else. User request: {user_query}"
+    )
+    try:
+        r = await safe_request("POST", H + "api." + "groq.com" + "/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
+            json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "temperature": 0.1})
+        if r.status_code == 200:
+            kw = r.json()["choices"][0]["message"]["content"].strip().strip('"').strip("'")
+            if kw: return kw
+    except Exception: pass
+    return user_query
+
+async def ai_clean_offers(user_query: str, search_kw: str, raw_results: list):
+    prompt = (
+        f"You are a strict global PC hardware price-comparison engine. Original user request: '{user_query}' (searched as: '{search_kw}'). "
         f"Rules: 1) Exclude used, renewed, refurbished, broken items, or search pages without an exact product price. "
-        f"2) Estimate approximate price_usd for fair comparison across currencies (EUR, USD, RUB, etc.). "
-        f"3) Sort strictly from LOWEST price_usd to HIGHEST and return ONLY Top-3 cheapest NEW offers. "
-        f"4) Output ONLY a valid JSON array with keys: rank, store, model, original_price, currency, price_usd, url. "
+        f"2) Respect any budget limit mentioned in '{user_query}' if possible. "
+        f"3) Estimate approximate price_usd for fair comparison across currencies (EUR, USD, RUB, etc.). "
+        f"4) Sort strictly from LOWEST price_usd to HIGHEST and return ONLY Top-3 cheapest NEW offers. "
+        f"5) Output ONLY a valid JSON array with keys: rank, store, model, original_price, currency, price_usd, url. "
         f"Search data: {json.dumps(raw_results)[:5000]}"
     )
     if GROQ_KEY:
@@ -50,25 +69,13 @@ async def ai_clean_offers(query: str, raw_results: list):
                 headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
                 json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "temperature": 0.0})
             if r.status_code == 200:
-                txt = r.json()["choices"]["message"]["content"].strip()
+                txt = r.json()["choices"][0]["message"]["content"].strip()
                 txt = txt.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                 offers = json.loads(txt)
                 offers.sort(key=lambda x: float(x.get("price_usd", 999999)))
-                return {"engine": "groq-llama-3.3-70b", "cheapest_top3": offers[:3]}
+                return {"engine": "groq-llama-3.3-70b", "interpreted_as": search_kw, "cheapest_top3": offers[:3]}
         except Exception: pass
-    if GEMINI_KEY:
-        try:
-            r = await safe_request("POST", f"{H}://googleapis.com{GEMINI_KEY}",
-                headers={"Content-Type": "application/json"},
-                json={"contents": [{"parts": [{"text": prompt}]}]})
-            if r.status_code == 200:
-                txt = r.json()["candidates"]["content"]["parts"]["text"].strip()
-                txt = txt.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-                offers = json.loads(txt)
-                offers.sort(key=lambda x: float(x.get("price_usd", 999999)))
-                return {"engine": "gemini-flash-latest", "cheapest_top3": offers[:3]}
-        except Exception: pass
-    return {"engine": "fallback", "cheapest_top3": []}
+    return {"engine": "fallback", "interpreted_as": search_kw, "cheapest_top3": []}
 
 @app.get("/", response_class=HTMLResponse)
 async def home():
@@ -96,27 +103,29 @@ async def home():
   <h1>🔍 PC, GPU & Electronics Price Hunter (x402)</h1>
   <div class="sub">ИИ-агент поиска самых дешёвых НОВЫХ комплектующих по Топ-10 площадкам мира и СНГ</div>
   <div class="bar">
-    <input id="q" placeholder="Например: RTX 5070, Ryzen 7 7800X3D, iPhone 16 Pro..." onkeydown="if(event.key==='Enter')go()">
+    <input id="q" placeholder="Например: RTX 5070 или лучшая видеокарта за 30 тыс рублей..." onkeydown="if(event.key==='Enter')go()">
     <button id="btn" onclick="go()">Найти дешевле</button>
   </div>
   <div id="out"></div>
-  <div class="meta">Статус: Online (v2.4.0) | Сеть: Base USDC | Кошелёк: """ + WALLET + """</div>
+  <div class="meta">Статус: Online (v2.5.0) | Сеть: Base USDC | Кошелёк: """ + WALLET + """</div>
 <script>
 async function go(){
   const q=document.getElementById('q').value.trim(); if(!q)return;
   const btn=document.getElementById('btn'), out=document.getElementById('out');
-  btn.disabled=true; out.innerHTML='<div class="card">⏳ Агент опрашивает магазины и сравнивает цены...</div>';
+  btn.disabled=true; out.innerHTML='<div class="card">⏳ Агент подбирает модели, опрашивает магазины и сравнивает цены...</div>';
   try{
     const r=await fetch('/api/search?demo=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
     const d=await r.json();
+    if(!r.ok || !d){out.innerHTML='<div class="card">⚠️ '+(d&&d.detail?d.detail:'По этому запросу предложений не найдено. Попробуй уточнить модель.')+'</div>';return;}
     const list=(d.best_deals&&d.best_deals.cheapest_top3)||[];
-    if(!list.length){out.innerHTML='<div class="card">⚠️ Точных предложений с ценой не найдено. Попробуй уточнить модель.</div>';return;}
-    out.innerHTML=list.map((x,i)=>`<div class="card">
+    const interp=d.best_deals&&d.best_deals.interpreted_as?`<div style="font-size:12px;color:#8b949e;margin-bottom:10px">🧠 ИИ-подбор по запросу: <b>${d.best_deals.interpreted_as}</b></div>`:'';
+    if(!list.length){out.innerHTML=interp+'<div class="card">⚠️ Точных предложений с ценой не найдено. Попробуй уточнить модель.</div>';return;}
+    out.innerHTML=interp+list.map((x,i)=>`<div class="card">
       <div><span class="rank">#${i+1} Самый дешёвый</span><b>${x.store||'Магазин'}</b> — ${x.model||q}</div>
       <div class="price">${x.original_price||x.price_usd} ${x.currency||'USD'} <span style="font-size:13px;color:#8b949e">(~$${x.price_usd} USD)</span></div>
       <a href="${x.url}" target="_blank">Открыть предложение в магазине →</a>
     </div>`).join('');
-  }catch(e){out.innerHTML='<div class="card">Ошибка запроса: '+e+'</div>';}
+  }catch(e){out.innerHTML='<div class="card">Ошибка соединения: '+e+'</div>';}
   finally{btn.disabled=false;}
 }
 </script>
@@ -159,21 +168,3 @@ async def enc(request: Request):
     return {"original": u, "encoded_token": base64.urlsafe_b64encode(u.encode()).decode()}
 
 @app.post("/api/page-analyze")
-async def analyze(request: Request):
-    p = check_x402_payment(request, PRICES["/api/page-analyze"])
-    if p: return p
-    d = await request.json()
-    u = d.get("url", "")
-    if not u: raise HTTPException(400, "Missing url")
-    r = await safe_request("GET", f"{H}r.jina.ai/{u}")
-    if r.status_code != 200: raise HTTPException(404, "Page unreachable")
-    return {"url": u, "markdown_extract": r.text[:6000]}
-
-@app.post("/api/search")
-async def search(request: Request):
-    p = check_x402_payment(request, PRICES["/api/search"])
-    if p: return p
-    d = await request.json()
-    q = d.get("query", "").strip()
-    if not q: raise HTTPException(400, "Empty query")
-    domains = ["amazon.com", "amazon.de", "newegg.com", "aliexpress.com", "ebay.com", "idealo.de", "geizhals.eu", "bestbuy.com", "ozon.ru", "dns-shop.ru"]
