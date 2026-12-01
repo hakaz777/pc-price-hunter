@@ -190,7 +190,7 @@ async def verify_x402(request: Request, price_usd: str) -> tuple[Optional[JSONRe
         return None, hdr
     except Exception:
         return JSONResponse(status_code=402, content={"error": "Malformed X-PAYMENT header", "x402Version": 1, "accepts": [req_spec]}), {}
-@app.get("/", response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def home():
     html = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Global Tech & Price Agent x402</title><style>
@@ -222,26 +222,31 @@ o.innerHTML=(ans+cards)||'<div class="box">⚠️ No verified offers found.</div
 }catch(e){o.innerHTML='<div class="box">Error: '+esc(e)+'</div>';}finally{b.disabled=false;}}</script></body></html>"""
     return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
-@app.get("/health")
+@app.get("/health", include_in_schema=False)
 async def health():
     return {"ok": True, "version": "12.1.1", "cache_items": len(_CACHE)}
 
-@app.get("/.well-known/x402")
+@app.get("/.well-known/x402", include_in_schema=False)
 async def wk():
     return {"x402Version": 1, "name": "Global Tech & Price Agent", "payTo": WALLET, "network": "base", "currency": "USDC", "endpoints": [{"path": "/api/search", "method": "POST", "price": "0.05", "description": "Compares DIY 5-part PC build vs Prebuilt PC prices across top stores & finds lowest hardware deals"}]}
 
-@app.get("/llms.txt", response_class=PlainTextResponse)
-@app.get("/SKILL.md", response_class=PlainTextResponse)
+@app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
+@app.get("/SKILL.md", response_class=PlainTextResponse, include_in_schema=False)
 async def skill():
     return "# Global Tech & Price Agent (x402 v12.1.1)\nCompares DIY 5-part PC build vs Prebuilt PC prices across top stores globally (US, EU, Latvia, Asia, AliExpress RU, Ozon & Wildberries). POST /api/search with JSON {\"query\":\"...\"} ($0.05 USDC on Base)."
 
 @app.post("/api/search", response_model=SearchResponse)
-async def search(req_body: SearchRequest, request: Request):
+async def search(request: Request):
     err_resp, pay_hdr = await verify_x402(request, PRICES["/api/search"])
     if err_resp:
         return err_resp
     if not SERPER_KEY:
         raise HTTPException(500, "SERPER_API_KEY is missing in Render Environment")
+    try:
+        raw_body = await request.json()
+        req_body = SearchRequest(**raw_body)
+    except Exception as e:
+        raise HTTPException(422, f"Invalid request: {e}")
     q = req_body.query.strip()
     safe_q = re.sub(r'["\\\r\n]+', ' ', q).strip()
     cache_key = safe_q.lower()
