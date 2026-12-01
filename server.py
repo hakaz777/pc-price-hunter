@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="4.1.2")
+app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="4.1.3")
 
 WALLET = os.getenv("WALLET_ADDRESS", "").strip()
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "").strip()
@@ -37,9 +37,7 @@ async def ai_json(prompt: str) -> dict:
     last_err = ""
     for m_name in models:
         try:
-            r = await req("POST", H + "openrouter.ai" + "/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {OR_KEY}", "Content-Type": "application/json"},
-                json={"model": m_name, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1})
+            r = await req("POST", H + "openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {OR_KEY}", "Content-Type": "application/json"}, json={"model": m_name, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1})
             if r.status_code != 200:
                 last_err = f"{m_name}: HTTP {r.status_code}"
                 continue
@@ -56,13 +54,7 @@ async def ai_json(prompt: str) -> dict:
 def x402_gate(request: Request, price_usd: str):
     pay = request.headers.get("X-PAYMENT") or request.headers.get("Authorization")
     if not pay and request.query_params.get("demo") != "1":
-        return JSONResponse(status_code=402, content={
-            "error": "Payment Required", "x402Version": 1,
-            "accepts": [{"scheme": "exact", "network": "base", "maxAmountRequired": str(int(float(price_usd)*1_000_000)),
-            "resource": str(request.url), "description": f"Global Tech Price & Shipping Agent (${price_usd} USDC)",
-            "mimeType": "application/json", "payTo": WALLET, "maxTimeoutSeconds": 60,
-            "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"}]
-        })
+        return JSONResponse(status_code=402, content={"error": "Payment Required", "x402Version": 1, "accepts": [{"scheme": "exact", "network": "base", "maxAmountRequired": str(int(float(price_usd)*1_000_000)), "resource": str(request.url), "description": f"Global Tech Price & Shipping Agent (${price_usd} USDC)", "mimeType": "application/json", "payTo": WALLET, "maxTimeoutSeconds": 60, "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"}]})
     return None
 
 @app.get("/", response_class=HTMLResponse)
@@ -80,7 +72,7 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 <div class="sub">Finds verified lowest prices & international shipping across US, DE, FR, IT, Asia/China, CIS & AliExpress</div>
 <div class="bar"><input id="q" placeholder="Ask anything: RTX 5070 in France, build $1000 PC, GPU shipping to Italy..." onkeydown="if(event.key==='Enter')go()">
 <button id="btn" onclick="go()">Search / Найти</button></div><div id="out"></div>
-<div class="meta">Online (v4.1.2) | Base USDC | Wallet: """ + WALLET + """</div><script>
+<div class="meta">Online (v4.1.3) | Base USDC | Wallet: """ + WALLET + """</div><script>
 async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
 const b=document.getElementById('btn'),o=document.getElementById('out');b.disabled=true;
 o.innerHTML='<div class="box">🧠 Checking global stores, local marketplaces & shipping availability...</div>';
@@ -99,8 +91,7 @@ async def health(): return {"ok": True}
 
 @app.get("/.well-known/x402")
 async def wk():
-    return {"x402Version": 1, "name": "Global Tech & Price Agent", "payTo": WALLET, "network": "base", "currency": "USDC",
-        "endpoints": [{"path": "/api/search", "method": "POST", "price": "0.05", "description": "Global hardware advisor, full PC builder, verified lowest prices & international shipping (US, EU, Asia, CIS)"}]}
+    return {"x402Version": 1, "name": "Global Tech & Price Agent", "payTo": WALLET, "network": "base", "currency": "USDC", "endpoints": [{"path": "/api/search", "method": "POST", "price": "0.05", "description": "Global hardware advisor, full PC builder, verified lowest prices & international shipping (US, EU, Asia, CIS)"}]}
 
 @app.get("/llms.txt", response_class=PlainTextResponse)
 @app.get("/SKILL.md", response_class=PlainTextResponse)
@@ -114,50 +105,25 @@ async def search(request: Request):
     q = (await request.json()).get("query", "").strip()
     if not q: raise HTTPException(400, "Empty query")
     if not OR_KEY: raise HTTPException(500, "OPENROUTER_API_KEY is missing in Render Environment Variables")
-
     safe_q = q.replace('"', "'")
     try:
-        plan = await ai_json(
-            'Analyze this hardware/tech request and return ONLY JSON: '
-            '{"region":"US|DE|FR|IT|ASIA|CIS|GLOBAL","queries":["1 to 4 exact English product model names"],"is_build":true/false}. '
-            'Map USA->US, Germany->DE, France->FR, Italy->IT, China/Japan/Asia->ASIA, Russia/CIS->CIS, else GLOBAL. '
-            f'User request: {safe_q}'
-        )
+        plan = await ai_json('Analyze this hardware/tech request and return ONLY JSON: {"region":"US|DE|FR|IT|ASIA|CIS|GLOBAL","queries":["1 to 4 exact English product model names"],"is_build":true/false}. Map USA->US, Germany->DE, France->FR, Italy->IT, China/Japan/Asia->ASIA, Russia/CIS->CIS, else GLOBAL. User request: ' + safe_q)
     except Exception:
         plan = {"region": "GLOBAL", "queries": [safe_q], "is_build": False}
-
     reg = str(plan.get("region", "GLOBAL")).upper()
     doms = REGIONS.get(reg, REGIONS["GLOBAL"])
-
     async def fetch_kw(kw: str):
         try:
-            tr = await req("POST", H + "api." + "tavily.com" + "/search", json={
-                "api_key": TAVILY_KEY,
-                "query": f'"{kw}" buy price "in stock" -best-sellers -knowledge-base',
-                "search_depth": "advanced",
-                "include_domains": doms,
-                "max_results": 4
-            })
+            tr = await req("POST", H + "://tavily.com", json={"api_key": TAVILY_KEY, "query": f'"{kw}" buy price "in stock" -best-sellers -knowledge-base', "search_depth": "advanced", "include_domains": doms, "max_results": 4})
             res = tr.json().get("results", []) if tr.status_code == 200 else []
             if not res:
-                tr2 = await req("POST", H + "api." + "tavily.com" + "/search", json={
-                    "api_key": TAVILY_KEY,
-                    "query": f'"{kw}" price buy shipping',
-                    "search_depth": "basic",
-                    "max_results": 4
-                })
+                tr2 = await req("POST", H + "://tavily.com", json={"api_key": TAVILY_KEY, "query": f'"{kw}" price buy shipping', "search_depth": "basic", "max_results": 4})
                 res = tr2.json().get("results", []) if tr2.status_code == 200 else []
             return [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": str(x.get("content", ""))[:300]} for x in res]
         except Exception:
             return []
-
     batches = await asyncio.gather(*(fetch_kw(kw) for kw in plan.get("queries", [safe_q])[:4]))
     raw = [item for sub in batches for item in sub]
-
     try:
-        verified = await ai_json(
-            f'You are a strict global hardware advisor & price/shipping verifier for: {safe_q} (region {reg}). '
-            'Rules: '
-            '1) Extract ONLY real NEW product offers with explicit numeric price > 0 and exact URL from Data (never invent prices/URLs). Reject category pages and used items. '
-            '2) For each offer, fill "shipping" with concise delivery/shipping note for the target country (e.g. "Ships to France / EU" or "AliExpress Global Shipping"). '
-            '3) If is_build is true, pick 1 cheapest compatible part per category and sum total cost; else pick up to 3 cheapest offers sorted lowest price_usd first. '
+        verified = await ai_json(f'You are a strict global hardware advisor & price/shipping verifier for: {safe_q} (region {reg}). Rules: 1) Extract ONLY real NEW product offers with explicit numeric price > 0 and exact URL from Data (never invent prices/URLs). Reject category pages and used items. 2) For each offer, fill "shipping" with concise delivery/shipping note for the target country. 3) If is_build is true, pick 1 cheapest compatible part per category and sum total cost; else pick up to 3 cheapest offers sorted lowest price_usd first. 4) Write a clear summary in "answer" STRICTLY IN THE SAME LANGUAGE as: {safe_q}, including shipping advice. 5) Return ONLY valid JSON: {{"answer":"...","offers":[{{"store":"...","model":"...","original_price":100,"currency":"USD","price_usd":100,"shipping":"...","url":"https://..."}}]}}. Data: {json.dumps(raw, ensure_ascii=False)[:5500]}')
+    except Exception as e:
