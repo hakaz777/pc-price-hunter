@@ -4,12 +4,14 @@ from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="4.1.3")
+app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="4.2.1")
 
 WALLET = os.getenv("WALLET_ADDRESS", "").strip()
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 OR_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 H = "https://"
+OR_URL = H + "openrouter" + ".ai/api/v1/chat/completions"
+TV_URL = H + "api.tavily" + ".com/search"
 PRICES = {"/api/search": "0.05"}
 
 REGIONS = {
@@ -33,11 +35,12 @@ async def req(method: str, url: str, **kw):
         return await c.request(method, url, **kw)
 
 async def ai_json(prompt: str) -> dict:
-    models = ["openrouter/free", "google/gemma-3-27b-it:free", "deepseek/deepseek-r1-0528:free", "qwen/qwen3-32b:free"]
+    models = ["google/gemma-3-27b-it:free", "mistralai/mistral-small-3.1-24b-instruct:free", "openrouter/free"]
     last_err = ""
+    hdrs = {"Authorization": f"Bearer {OR_KEY}", "Content-Type": "application/json", "HTTP-Referer": H + "pc-price-hunter.onrender" + ".com", "X-Title": "PC Price Hunter"}
     for m_name in models:
         try:
-            r = await req("POST", H + "openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {OR_KEY}", "Content-Type": "application/json"}, json={"model": m_name, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1})
+            r = await req("POST", OR_URL, headers=hdrs, json={"model": m_name, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1})
             if r.status_code != 200:
                 last_err = f"{m_name}: HTTP {r.status_code}"
                 continue
@@ -70,9 +73,9 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 .ship{font-size:12px;color:#d2a8ff;margin-bottom:6px}.meta{font-size:12px;color:#8b949e;margin-top:16px}</style></head><body>
 <h1>🤖 Global Tech, PC Builder & Shipping Agent (x402)</h1>
 <div class="sub">Finds verified lowest prices & international shipping across US, DE, FR, IT, Asia/China, CIS & AliExpress</div>
-<div class="bar"><input id="q" placeholder="Ask anything: RTX 5070 in France, build $1000 PC, GPU shipping to Italy..." onkeydown="if(event.key==='Enter')go()">
+<div class="bar"><input id="q" placeholder="Ask anything: RTX 4060 best price in USA, build $1000 PC, GPU shipping to Italy..." onkeydown="if(event.key==='Enter')go()">
 <button id="btn" onclick="go()">Search / Найти</button></div><div id="out"></div>
-<div class="meta">Online (v4.1.3) | Base USDC | Wallet: """ + WALLET + """</div><script>
+<div class="meta">Online (v4.2.1) | Base USDC | Wallet: """ + WALLET + """</div><script>
 async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
 const b=document.getElementById('btn'),o=document.getElementById('out');b.disabled=true;
 o.innerHTML='<div class="box">🧠 Checking global stores, local marketplaces & shipping availability...</div>';
@@ -102,7 +105,11 @@ async def skill():
 async def search(request: Request):
     p = x402_gate(request, PRICES["/api/search"])
     if p: return p
-    q = (await request.json()).get("query", "").strip()
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON body")
+    q = str(body.get("query", "")).strip()
     if not q: raise HTTPException(400, "Empty query")
     if not OR_KEY: raise HTTPException(500, "OPENROUTER_API_KEY is missing in Render Environment Variables")
     safe_q = q.replace('"', "'")
@@ -114,22 +121,15 @@ async def search(request: Request):
     doms = REGIONS.get(reg, REGIONS["GLOBAL"])
     async def fetch_kw(kw: str):
         try:
-            tr = await req("POST", H + "://tavily.com", json={"api_key": TAVILY_KEY, "query": f'"{kw}" buy price "in stock" -best-sellers -knowledge-base', "search_depth": "advanced", "include_domains": doms, "max_results": 4})
+            tr = await req("POST", TV_URL, json={"api_key": TAVILY_KEY, "query": f"{kw} price buy USD EUR", "search_depth": "advanced", "include_domains": doms, "max_results": 5})
             res = tr.json().get("results", []) if tr.status_code == 200 else []
             if not res:
-                tr2 = await req("POST", H + "://tavily.com", json={"api_key": TAVILY_KEY, "query": f'"{kw}" price buy shipping', "search_depth": "basic", "max_results": 4})
+                tr2 = await req("POST", TV_URL, json={"api_key": TAVILY_KEY, "query": f"{kw} price buy", "search_depth": "basic", "max_results": 5})
                 res = tr2.json().get("results", []) if tr2.status_code == 200 else []
-            return [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": str(x.get("content", ""))[:300]} for x in res]
+            return [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": str(x.get("content", ""))[:1000]} for x in res]
         except Exception:
             return []
     batches = await asyncio.gather(*(fetch_kw(kw) for kw in plan.get("queries", [safe_q])[:4]))
     raw = [item for sub in batches for item in sub]
     try:
-        verified = await ai_json(f'You are a strict global hardware advisor & price/shipping verifier for: {safe_q} (region {reg}). Rules: 1) Extract ONLY real NEW product offers with explicit numeric price > 0 and exact URL from Data (never invent prices/URLs). Reject category pages and used items. 2) For each offer, fill "shipping" with concise delivery/shipping note for the target country. 3) If is_build is true, pick 1 cheapest compatible part per category and sum total cost; else pick up to 3 cheapest offers sorted lowest price_usd first. 4) Write a clear summary in "answer" STRICTLY IN THE SAME LANGUAGE as: {safe_q}, including shipping advice. 5) Return ONLY valid JSON: {{"answer":"...","offers":[{{"store":"...","model":"...","original_price":100,"currency":"USD","price_usd":100,"shipping":"...","url":"https://..."}}]}}. Data: {json.dumps(raw, ensure_ascii=False)[:5500]}')
-    except Exception as e:
-                verified = {"answer": f"AI verifier notice ({e}). Direct store results:", "offers": [{"store": "Store", "model": x["title"][:65], "original_price": "Check", "currency": "link", "price_usd": 1, "shipping": "Check on site", "url": x["url"]} for x in raw[:3]]}
-    offers = [x for x in verified.get("offers", []) if num_price(x.get("price_usd", 0)) > 0 and str(x.get("url", "")).startswith("http")]
-    if not plan.get("is_build"):
-        offers.sort(key=lambda x: num_price(x.get("price_usd", 999999)))
-    return {"query": q, "region": reg, "answer": verified.get("answer", ""), "verified_offers": offers[:6], "verified": True}
-
+        verified = await ai_json(f'You are a strict global hardware advisor & price/shipping verifier for: {safe_q} (region {reg}). Rules: 1) Extract ONLY real NEW product offers with explicit numeric price > 0 and exact URL from Data (never invent prices/URLs). Reject category pages and used items. 2) For each offer, fill "shipping" with concise delivery/shipping note for the target country. 3) If is_build is true, pick 1 cheapest compatible part per category and sum total cost; else pick up to 3 cheapest offers sorted lowest price_usd first. 4) Write a clear summary in "answer" STRICTLY IN THE SAME LANGUAGE as: {safe_q}, including shipping advice. 5) Return ONLY valid JSON: {{"answer":"...","offers":[{{"store":"...","model":"...","original_price":100,"currency":"USD","price_usd":100,"shipping":"...","url":"http..."}}]}}. Data: {json.dumps(raw, ensure_ascii=False)[:5500]}')
