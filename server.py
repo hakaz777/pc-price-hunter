@@ -113,7 +113,7 @@ async def search(request: Request):
     if not q: raise HTTPException(400, "Empty query")
     if not OR_KEY: raise HTTPException(500, "OPENROUTER_API_KEY is missing in Render Environment Variables")
     safe_q = q.replace('"', "'")
-        try:
+    try:
         plan = await ai_json('Analyze this hardware request and return ONLY JSON: {"region":"US|DE|FR|IT|ASIA|CIS|GLOBAL","queries":["1 to 4 best price-to-performance exact English hardware/prebuild models for this budget"],"is_build":true/false}. Rules: pick the highest value-for-money current models for the user budget; if user asks for a PC under a budget, set is_build=true and list 4 best-value parts (CPU, GPU, Motherboard, RAM+SSD) or prebuilt models; only set region=CIS if user explicitly names Russia/rubles, else map country or use GLOBAL so live prices are accessible. User request: ' + safe_q)
     except Exception:
         plan = {"region": "GLOBAL", "queries": [safe_q], "is_build": False}
