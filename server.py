@@ -202,3 +202,160 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 .box{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:16px;margin-bottom:12px;line-height:1.5}
 .price{font-size:19px;font-weight:700;color:#3fb950;margin:6px 0}a{color:#58a6ff;text-decoration:none;font-size:14px}
 .ship{font-size:12px;color:#d2a8ff;margin-bottom:6px}.meta{font-size:12px;color:#8b949e;margin-top:16px}</style></head><body>
+<h1>🤖 Global Tech, PC Builder & Prebuilt Comparator (x402)</h1>
+<div class="sub">Compares DIY 5-part build vs Prebuilt PC prices across global stores (US, EU, Latvia, Asia, AliExpress RU, Ozon & WB)</div>
+<div class="bar"><input id="q" placeholder="Ask anything: лучший ПК за 1000$, RTX 4060 best price in Latvia, gaming PC for $1000..." onkeydown="if(event.key==='Enter')go()">
+<button id="btn" onclick="go()">Search / Найти</button></div><div id="out"></div>
+<div class="meta">Online (v12.1.0) | Base USDC | Wallet: """ + WALLET + """</div><script>
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const escUrl=u=>{const s=String(u||'').trim();return(s.startsWith('http://')||s.startsWith('https://'))?s.replace(/"/g,'%22'):'#';};
+async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
+const b=document.getElementById('btn'),o=document.getElementById('out');b.disabled=true;
+o.innerHTML='<div class="box">⚡ Comparing DIY parts vs Prebuilt PCs across top stores...</div>';
+try{const r=await fetch('/api/search?demo=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
+const d=await r.json();if(!r.ok){o.innerHTML='<div class="box">⚠️ '+esc(d.detail||d.error||'Error')+'</div>';return;}
+const ans=d.answer?`<div class="box" style="border-color:#1f6feb"><b>🤖 Agent (${esc(d.country||'US')}):</b><br>${esc(d.answer).split(String.fromCharCode(10)).join('<br>')}</div>`:'';
+const cards=(d.verified_offers||[]).map((x,i)=>`<div class="box"><b>#${i+1} ${esc(x.tag?x.tag+' ':'')}${esc(x.store||'Store')}</b> — ${esc(x.title||q)}
+<div class="price">${esc(x.price_raw||(x.price_usd?'$'+x.price_usd:'Check price'))}</div>
+<div class="ship">🚚 ${esc(x.shipping||'Direct store shipping')}</div>
+<a href="${escUrl(x.url)}" target="_blank" rel="noopener">Buy / Open verified product page →</a></div>`).join('');
+o.innerHTML=(ans+cards)||'<div class="box">⚠️ No verified offers found.</div>';
+}catch(e){o.innerHTML='<div class="box">Error: '+esc(e)+'</div>';}finally{b.disabled=false;}}</script></body></html>"""
+    return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "version": "12.1.0", "cache_items": len(_CACHE)}
+
+@app.get("/.well-known/x402")
+async def wk():
+    return {"x402Version": 1, "name": "Global Tech & Price Agent", "payTo": WALLET, "network": "base", "currency": "USDC", "endpoints": [{"path": "/api/search", "method": "POST", "price": "0.05", "description": "Compares DIY 5-part PC build vs Prebuilt PC prices across top stores & finds lowest hardware deals"}]}
+
+@app.get("/llms.txt", response_class=PlainTextResponse)
+@app.get("/SKILL.md", response_class=PlainTextResponse)
+async def skill():
+    return "# Global Tech & Price Agent (x402 v12.1.0)\nCompares DIY 5-part PC build vs Prebuilt PC prices across top stores globally (US, EU, Latvia, Asia, AliExpress RU, Ozon & Wildberries). POST /api/search with JSON {\"query\":\"...\"} ($0.05 USDC on Base)."
+
+@app.post("/api/search", response_model=SearchResponse)
+async def search(req_body: SearchRequest, request: Request):
+    err_resp, pay_hdr = await verify_x402(request, PRICES["/api/search"])
+    if err_resp:
+        return err_resp
+    if not SERPER_KEY:
+        raise HTTPException(500, "SERPER_API_KEY is missing in Render Environment")
+    q = req_body.query.strip()
+    safe_q = re.sub(r'["\\\r\n]+', ' ', q).strip()
+    cache_key = safe_q.lower()
+    now = time.time()
+    entry = _CACHE.get(cache_key)
+    if entry and (now - entry.get("ts", 0)) < CACHE_TTL:
+        return JSONResponse(headers=pay_hdr, content=entry["data"])
+    plan = await ai_json('Return ONLY JSON: {"gl":"us|de|fr|it|lv|ru|kz|sg|jp","is_pc":true/false,"budget_usd":1000,"parts":["5 compatible short ENGLISH hardware model names if is_pc=true else 1-2 ENGLISH item names"],"prebuilt":"short ENGLISH prebuilt desktop query if is_pc=true else empty"}. Rules: ALWAYS write parts and prebuilt in ENGLISH. If user wants any PC/desktop/system unit/build under a budget, set is_pc=true, extract budget_usd (default 1000), put 5 compatible parts in parts (e.g. ["Ryzen 5 5600", "RTX 4060", "B550M motherboard", "16GB DDR4 RAM", "1TB NVMe SSD"]) and put a matching prebuilt query in prebuilt (e.g. "prebuilt gaming desktop PC RTX 4060"). Map Russia/РФ->ru, CIS/СНГ->kz, Latvia/Латвия->lv, EU/EUR->de, Asia->sg, else us. User: ' + safe_q)
+    if not plan:
+        is_pc_fb = bool(re.search(r"\b(pc|desktop|build|computer|пк|компьютер|системник|сборк)\b", safe_q, re.I))
+        plan = {"gl": "us", "is_pc": is_pc_fb, "budget_usd": 1000, "parts": ["Ryzen 5 5600", "RTX 4060", "B550M motherboard", "16GB DDR4 RAM", "1TB NVMe SSD"] if is_pc_fb else [safe_q], "prebuilt": "prebuilt gaming desktop PC RTX 4060"}
+    gl = str(plan.get("gl", "us")).lower()[:2] or "us"
+    is_pc = bool(plan.get("is_pc"))
+    try:
+        bud_usd = max(200.0, float(plan.get("budget_usd") or 1000))
+    except Exception:
+        bud_usd = 1000.0
+    raw_p = plan.get("parts")
+    q_list = [str(x).strip() for x in raw_p[:5] if str(x).strip()] if isinstance(raw_p, list) and raw_p else [safe_q]
+    gpu_hint = next((x for x in q_list if re.search(r"\b(rtx|rx|gtx|arc)\b", x, re.I)), "RTX 4060")
+    pb_q = str(plan.get("prebuilt") or "").strip() or f"prebuilt gaming desktop PC {gpu_hint}"
+    sp_hdrs = {"X-API-KEY": SERPER_KEY, "Content-Type": "application/json"}
+    async def shop_kw(kw: str, min_p: float = 12.0, max_p: float = 99999.0, prebuilt_only: bool = False):
+        try:
+            out = []
+            if gl in ("ru", "kz"):
+                r_cis = await post_json(SR_URL, sp_hdrs, {"q": f'(site:aliexpress.ru/item OR site:ozon.ru/product OR (site:wildberries.ru inurl:detail.aspx) OR site:dns-shop.ru/product) {kw}', "gl": gl, "num": 8})
+                for it in (r_cis.json().get("organic", []) if r_cis.status_code == 200 else []):
+                    lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
+                    txt_b = str(it.get("snippet", "")) + " " + ttl
+                    m_pr = re.search(r"(?:[\$€£₸₽]\s?\d{1,3}(?:[\s.,]\d{3})*(?:[.,]\d{2})?|\d{1,3}(?:[\s.,]\d{3})*(?:[.,]\d{2})?\s?(?:USD|EUR|GBP|KZT|RUB|₸|₽|руб\.?))", txt_b, re.I)
+                    raw_pr = m_pr.group(0).strip() if m_pr else "Check price"
+                    usd_p = to_usd(raw_pr, num_price(raw_pr)) if m_pr else 0.0
+                    if usd_p > 0 and (usd_p < min_p or usd_p > max_p):
+                        continue
+                    if is_clean(ttl, lnk, prebuilt_only) and ("/item/" in lnk or "/product/" in lnk or "/detail.aspx" in lnk):
+                        dom = urlparse(lnk).netloc.replace("www.", "") or "Marketplace"
+                        out.append({"store": dom, "title": ttl, "price_raw": raw_pr, "price_usd": usd_p or None, "total_usd": usd_p or None, "shipping": "Доставка в РФ / СНГ (AliExpress / Ozon / WB)", "url": lnk})
+            if len(out) < 2 and gl == "lv":
+                r_lv = await post_json(SR_URL, sp_hdrs, {"q": f'(site:1a.lv/p/ OR site:rdveikals.lv/products/ OR site:dateks.lv/cenas/ OR site:220.lv/) {kw}', "gl": "lv", "num": 8})
+                for it in (r_lv.json().get("organic", []) if r_lv.status_code == 200 else []):
+                    lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
+                    txt_b = str(it.get("snippet", "")) + " " + ttl
+                    m_pr = re.search(r"(?:€\s?\d{1,3}(?:[\s.,]\d{3})*(?:[.,]\d{2})?|\d{1,3}(?:[\s.,]\d{3})*(?:[.,]\d{2})?\s?(?:EUR|€))", txt_b, re.I)
+                    raw_pr = m_pr.group(0).strip() if m_pr else "Check price"
+                    usd_p = to_usd(raw_pr, num_price(raw_pr)) if m_pr else 0.0
+                    if usd_p > 0 and (usd_p < min_p or usd_p > max_p):
+                        continue
+                    if is_clean(ttl, lnk, prebuilt_only):
+                        dom = urlparse(lnk).netloc.replace("www.", "") or "LV Store"
+                        out.append({"store": dom, "title": ttl, "price_raw": raw_pr, "price_usd": usd_p or None, "total_usd": usd_p or None, "shipping": "Latvia / Baltic delivery", "url": lnk})
+            if len(out) < 2:
+                for code in (["us"] if gl in ("us", "ru", "kz", "lv") else [gl, "us"]):
+                    r = await post_json(SP_URL, sp_hdrs, {"q": kw, "gl": code, "num": 8})
+                    for it in (r.json().get("shopping", []) if r.status_code == 200 else []):
+                        raw_s = str(it.get("price", ""))
+                        usd_p = to_usd(raw_s, num_price(raw_s))
+                        lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
+                        deliv = str(it.get("delivery", "Standard shipping"))
+                        if min_p <= usd_p <= max_p and is_clean(ttl, lnk, prebuilt_only):
+                            tot = round(usd_p + ship_cost(deliv), 2)
+                            out.append({"store": it.get("source", "Store"), "title": ttl, "price_raw": raw_s, "price_usd": usd_p, "total_usd": tot, "shipping": deliv if code == gl else f"{deliv} (Global / US store)", "url": lnk})
+                    if len(out) >= 2:
+                        break
+            out.sort(key=lambda x: x["total_usd"] if x["total_usd"] is not None else 999999.0)
+            uniq, seen = [], set()
+            for x in out:
+                key = (x["store"].lower(), x["title"].lower()[:35])
+                if key not in seen:
+                    seen.add(key)
+                    uniq.append(x)
+            return uniq[:4]
+        except Exception:
+            return []
+    tasks = [shop_kw(kw, 12.0, 99999.0, False) for kw in q_list]
+    if is_pc:
+        tasks.append(shop_kw(pb_q, max(350.0, round(bud_usd * 0.5, 2)), round(bud_usd * 1.25, 2), True))
+    raw_res = await asyncio.gather(*tasks, return_exceptions=True)
+    res = [r if isinstance(r, list) else [] for r in raw_res]
+    comp = None
+    if is_pc:
+        part_batches = res[:len(q_list)]
+        pb_list = res[-1]
+        diy = [dict(next(iter(b)), tag="[DIY Part]") for b in part_batches if b][:5]
+        priced_diy = [x["total_usd"] for x in diy if x["total_usd"] is not None]
+        diy_sum = round(sum(priced_diy), 2)
+        priced_pb = [x for x in pb_list if x["total_usd"] is not None]
+        pre = [dict(x, tag="[Prebuilt PC]") for x in (priced_pb[:2] or pb_list[:1])]
+        is_complete = len(priced_diy) >= 3 and len(priced_diy) == len(q_list)
+        cheapest_pb = next(iter(priced_pb), {}).get("total_usd")
+        savings = round(abs(cheapest_pb - diy_sum), 2) if (is_complete and cheapest_pb is not None) else None
+        cheaper = ("diy" if diy_sum < cheapest_pb else "prebuilt") if (is_complete and cheapest_pb is not None) else None
+        comp = {"diy_complete": is_complete, "diy_total_usd": diy_sum if is_complete else None, "cheapest_prebuilt_usd": cheapest_pb, "cheaper_option": cheaper, "savings_usd": savings}
+        picked = diy + pre
+        ctx = json.dumps({"comparison": comp, "offers": picked}, ensure_ascii=False)[:4000]
+    else:
+        flat = [x for sub in res for x in sub]
+        flat.sort(key=lambda x: x["total_usd"] if x["total_usd"] is not None else 999999.0)
+        uniq_all, seen_all = [], set()
+        for x in flat:
+            key = (x["store"].lower(), x["title"].lower()[:35])
+            if key not in seen_all:
+                seen_all.add(key)
+                uniq_all.append(x)
+        picked = uniq_all[:5]
+        ctx = json.dumps({"offers": picked}, ensure_ascii=False)[:4000]
+    summ = await ai_json(f'Write a clear human-readable comparison in the same language as "{safe_q}". If comparison.diy_complete is true and comparison.cheapest_prebuilt_usd is present, state diy_total_usd vs cheapest_prebuilt_usd, savings_usd and cheaper_option; otherwise recommend the best verified offer(s) below. Return ONLY {{"answer":"plain text here"}}. Data: {ctx}')
+    ans = str(summ.get("answer") or "Here are the verified lowest store offers:")
+    resp_data = {"query": q, "country": gl.upper(), "answer": ans, "comparison": comp, "verified_offers": picked, "verified": True}
+    if picked:
+        for k in [k for k, v in _CACHE.items() if (now - v.get("ts", 0)) >= CACHE_TTL]:
+            _CACHE.pop(k, None)
+        if len(_CACHE) >= 256:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[cache_key] = {"ts": now, "data": resp_data}
+    return JSONResponse(headers=pay_hdr, content=resp_data)
