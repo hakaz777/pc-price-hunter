@@ -248,7 +248,7 @@ async def wk():
 async def skill():
     return "# Global Tech & Price Agent (x402 v12.1.1)\nCompares DIY 5-part PC build vs Prebuilt PC prices across top stores globally (US, EU, Latvia, Asia, AliExpress RU, Ozon & Wildberries). POST /api/search with JSON {\"query\":\"...\"} ($0.05 USDC on Base)."
 
-@app.post("/api/search", response_model=SearchResponse)
+@app.post("/api/search", response_model=SearchResponse, openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": SearchRequest.model_json_schema()}}}})
 async def search(request: Request):
     err_resp, pay_hdr = await verify_x402(request, PRICES["/api/search"])
     if err_resp:
