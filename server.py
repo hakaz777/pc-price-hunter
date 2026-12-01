@@ -310,7 +310,7 @@ async def search(req_body: SearchRequest, request: Request):
                 s_op = "site" + chr(58)
                 doms = [s_op + d for d in ("amazon.com", "newegg.com", "bestbuy.com", "bhphotovideo.com")]
                 r_us = await post_json(SR_URL, sp_hdrs, {"q": f'({" OR ".join(doms)}) {kw}', "gl": "us", "num": 8})
-             for it in (r_us.json().get("organic", []) if r_us.status_code == 200 else []):
+                for it in (r_us.json().get("organic", []) if r_us.status_code == 200 else []):
                     lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
                     txt_b = str(it.get("snippet", "")) + " " + ttl
                     m_pr = re.search(r"(?:\$\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d{1,3}(?:,\d{3})*(?:\.\d{2})?\s?USD)", txt_b, re.I)
