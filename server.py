@@ -306,6 +306,22 @@ async def search(req_body: SearchRequest, request: Request):
                             out.append({"store": it.get("source", "Store"), "title": ttl, "price_raw": raw_s, "price_usd": usd_p, "total_usd": tot, "shipping": deliv if code == gl else f"{deliv} (Global / US store)", "url": lnk})
                     if len(out) >= 2:
                         break
+            if len(out) < 2:
+                s_op = "site" + chr(58)
+                doms = [s_op + d for d in ("amazon.com", "newegg.com", "bestbuy.com", "bhphotovideo.com")]
+                r_us = await post_json(SR_URL, sp_hdrs, {"q": f'({" OR ".join(doms)}) {kw}', "gl": "us", "num": 8})
+             for it in (r_us.json().get("organic", []) if r_us.status_code == 200 else []):
+                    lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
+                    txt_b = str(it.get("snippet", "")) + " " + ttl
+                    m_pr = re.search(r"(?:\$\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\d{1,3}(?:,\d{3})*(?:\.\d{2})?\s?USD)", txt_b, re.I)
+                    raw_pr = m_pr.group(0).strip() if m_pr else "Check price"
+                    usd_p = to_usd(raw_pr, num_price(raw_pr)) if m_pr else 0.0
+                    if usd_p > 0 and (usd_p < min_p or usd_p > max_p):
+                        continue
+                    if is_clean(ttl, lnk, prebuilt_only):
+                        dom = urlparse(lnk).netloc.replace("www.", "") or "US Store"
+                        out.append({"store": dom, "title": ttl, "price_raw": raw_pr, "price_usd": usd_p or None, "total_usd": usd_p or None, "shipping": "US store / Global delivery", "url": lnk})
+
             out.sort(key=lambda x: x["total_usd"] if x["total_usd"] is not None else 999999.0)
             uniq, seen = [], set()
             for x in out:
