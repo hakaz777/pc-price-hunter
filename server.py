@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="6.2.0")
+app = FastAPI(title="Autonomous Global Tech & Price Agent x402", version="6.2.1")
 
 WALLET = os.getenv("WALLET_ADDRESS", "").strip()
 SERPER_KEY = os.getenv("SERPER_API_KEY", "").strip()
@@ -69,15 +69,12 @@ async def req(method: str, url: str, **kw):
         return await c.request(method, url, **kw)
 
 async def ai_json(prompt: str) -> dict:
-    models = ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash", "mistralai/mistral-small-3.1-24b-instruct:free", "openrouter/free"]
+    models = ["google/gemini-2.0-flash-001", "openai/gpt-4o-mini", "deepseek/deepseek-chat-v3-0324", "openrouter/free"]
     hdrs = {"Authorization": f"Bearer {OR_KEY}", "Content-Type": "application/json", "HTTP-Referer": H + "pc-price-hunter.onrender" + ".com", "X-Title": "PC Price Hunter"}
     last_err = ""
     for m_name in models:
         try:
-            payload = {"model": m_name, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1}
-            if "deepseek" in m_name:
-                payload["reasoning"] = {"effort": "none"}
-            r = await req("POST", OR_URL, headers=hdrs, json=payload)
+            r = await req("POST", OR_URL, headers=hdrs, json={"model": m_name, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1})
             if r.status_code != 200:
                 last_err = f"{m_name}: HTTP {r.status_code}"
                 continue
@@ -119,7 +116,7 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 <div class="sub">Cross-store price comparison (US, EU, Asia, AliExpress RU, Ozon & Wildberries), exact model match & total cost</div>
 <div class="bar"><input id="q" placeholder="Ask anything: RTX 4060 Ti 16GB best price in USA, собери ПК за 1000$ с доставкой в РФ..." onkeydown="if(event.key==='Enter')go()">
 <button id="btn" onclick="go()">Search / Найти</button></div><div id="out"></div>
-<div class="meta">Online (v6.2.0) | Base USDC | Wallet: """ + WALLET + """</div><script>
+<div class="meta">Online (v6.2.1) | Base USDC | Wallet: """ + WALLET + """</div><script>
 async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
 const b=document.getElementById('btn'),o=document.getElementById('out');b.disabled=true;
 o.innerHTML='<div class="box">⚡ Comparing top stores, filtering exact models & calculating item + shipping...</div>';
