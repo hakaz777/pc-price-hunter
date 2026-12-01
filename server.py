@@ -308,8 +308,11 @@ async def search(req_body: SearchRequest, request: Request):
                         break
             if len(out) < 2:
                 s_op = "site" + chr(58)
-                doms = [s_op + d for d in ("amazon.com", "newegg.com", "bestbuy.com", "bhphotovideo.com")]
+                use_amz = "amazon" in safe_q.lower()
+                us_sites = ("amazon.com",) if use_amz else ("newegg.com", "bhphotovideo.com", "walmart.com", "amazon.com")
+                doms = [s_op + d for d in us_sites]
                 r_us = await post_json(SR_URL, sp_hdrs, {"q": f'({" OR ".join(doms)}) {kw}', "gl": "us", "num": 8})
+
                 for it in (r_us.json().get("organic", []) if r_us.status_code == 200 else []):
                     lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
                     txt_b = str(it.get("snippet", "")) + " " + ttl
@@ -364,7 +367,7 @@ async def search(req_body: SearchRequest, request: Request):
                 uniq_all.append(x)
         picked = uniq_all[:5]
         ctx = json.dumps({"offers": picked}, ensure_ascii=False)[:4000]
-    summ = await ai_json(f'Write a clear human-readable comparison in the same language as "{safe_q}". If comparison.diy_complete is true and comparison.cheapest_prebuilt_usd is present, state diy_total_usd vs cheapest_prebuilt_usd, savings_usd and cheaper_option; otherwise recommend the best verified offer(s) below. Return ONLY {{"answer":"plain text here"}}. Data: {ctx}')
+    summ = await ai_json(f'Write a clear human-readable comparison in plain text (NO markdown asterisks **, NO [links](url)) in the same language as "{safe_q}". If comparison.diy_complete is true and comparison.cheapest_prebuilt_usd is present, state diy_total_usd vs cheapest_prebuilt_usd, savings_usd and cheaper_option; otherwise recommend the best verified offer(s) below. Return ONLY {{"answer":"plain text here"}}. Data: {ctx}')
     ans = str(summ.get("answer") or "Here are the verified lowest store offers:")
     resp_data = {"query": q, "country": gl.upper(), "answer": ans, "comparison": comp, "verified_offers": picked, "verified": True}
     if picked:
