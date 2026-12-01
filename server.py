@@ -307,11 +307,9 @@ async def search(req_body: SearchRequest, request: Request):
                     if len(out) >= 2:
                         break
             if len(out) < 2:
-                s_op = "site" + chr(58)
-                use_amz = "amazon" in safe_q.lower()
-                us_sites = ("amazon.com",) if use_amz else ("newegg.com", "bhphotovideo.com", "walmart.com", "amazon.com")
-                doms = [s_op + d for d in us_sites]
-                r_us = await post_json(SR_URL, sp_hdrs, {"q": f'({" OR ".join(doms)}) {kw}', "gl": "us", "num": 8})
+                amz_q = f'"{kw}" "$" site' + chr(58) + 'amazon.com'
+                gen_q = f'{kw} buy price $ -site' + chr(58) + 'amazon.com'
+                r_us = await post_json(SR_URL, sp_hdrs, {"q": amz_q if "amazon" in safe_q.lower() else gen_q, "gl": "us", "num": 10})
 
                 for it in (r_us.json().get("organic", []) if r_us.status_code == 200 else []):
                     lnk, ttl = str(it.get("link", "")), str(it.get("title", kw))
