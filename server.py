@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from dotenv import load_dotenv
 
 load_dotenv()
-app = FastAPI(title="Autonomous PC & Tech Price Agent x402", version="3.0.1")
+app = FastAPI(title="Autonomous Tech & Price Agent x402", version="3.1.0")
 
 WALLET = os.getenv("WALLET_ADDRESS", "")
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "")
@@ -21,13 +21,8 @@ REGIONS = {
 }
 
 async def req(method: str, url: str, **kw):
-    for i in range(3):
-        try:
-            async with httpx.AsyncClient(timeout=25.0) as c:
-                return await c.request(method, url, **kw)
-        except Exception as e:
-            if i == 2: raise e
-            await asyncio.sleep(1.2 * (i + 1))
+    async with httpx.AsyncClient(timeout=18.0) as c:
+        return await c.request(method, url, **kw)
 
 async def groq_json(prompt: str):
     r = await req("POST", H + "api." + "groq.com" + "/openai/v1/chat/completions",
@@ -61,9 +56,9 @@ button{padding:12px 18px;border-radius:8px;border:none;background:#238636;color:
 .meta{font-size:12px;color:#8b949e;margin-top:16px}</style></head><body>
 <h1>🤖 Autonomous Tech & Price Agent (x402)</h1>
 <div class="sub">Умный агент с самопроверкой цен: сборка ПК под бюджет, сравнение техники и поиск лучших цен</div>
-<div class="bar"><input id="q" placeholder="Спроси что угодно: сколько стоит собрать ПК, RTX 5070 в Латвии, лучшая мышка..." onkeydown="if(event.key==='Enter')go()">
+<div class="bar"><input id="q" placeholder="Спроси что угодно: собери ПК за 1000$, RTX 5070 в Латвии, лучшая мышка..." onkeydown="if(event.key==='Enter')go()">
 <button id="btn" onclick="go()">Спросить</button></div><div id="out"></div>
-<div class="meta">Online (v3.0.1) | Base USDC | Wallet: """ + WALLET + """</div><script>
+<div class="meta">Online (v3.1.0) | Base USDC | Wallet: """ + WALLET + """</div><script>
 async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
 const b=document.getElementById('btn'),o=document.getElementById('out');b.disabled=true;
 o.innerHTML='<div class="box">🧠 Агент планирует поиск, проверяет магазины и перепроверяет цены...</div>';
@@ -100,14 +95,18 @@ async def search(request: Request):
         plan = {"region": "GLOBAL", "queries": [q], "is_build": False}
     reg = str(plan.get("region", "GLOBAL")).upper()
     doms = REGIONS.get(reg, REGIONS["GLOBAL"])
-    raw = []
-    for kw in plan.get("queries", [q])[:5]:
-        tr = await req("POST", H + "api." + "tavily.com" + "/search", json={"api_key": TAVILY_KEY, "query": f"{kw} buy price in stock", "search_depth": "basic", "include_domains": doms, "max_results": 4})
-        res = tr.json().get("results", []) if tr.status_code == 200 else []
-        if not res:
-            tr2 = await req("POST", H + "api." + "tavily.com" + "/search", json={"api_key": TAVILY_KEY, "query": f"{kw} buy price in stock", "search_depth": "basic", "max_results": 4})
-            res = tr2.json().get("results", []) if tr2.status_code == 200 else []
-        raw.extend(res)
+    async def fetch_kw(kw: str):
+        try:
+            tr = await req("POST", H + "api." + "tavily.com" + "/search", json={"api_key": TAVILY_KEY, "query": f"{kw} buy price in stock", "search_depth": "basic", "include_domains": doms, "max_results": 3})
+            res = tr.json().get("results", []) if tr.status_code == 200 else []
+            if not res:
+                tr2 = await req("POST", H + "api." + "tavily.com" + "/search", json={"api_key": TAVILY_KEY, "query": f"{kw} buy price in stock", "search_depth": "basic", "max_results": 3})
+                res = tr2.json().get("results", []) if tr2.status_code == 200 else []
+            return res
+        except Exception:
+            return []
+    batches = await asyncio.gather(*(fetch_kw(kw) for kw in plan.get("queries", [q])[:5]))
+    raw = [item for sub in batches for item in sub]
     verified = await groq_json(
         f'Verify facts and prices for "{q}" (region {reg}). Rules: '
         '1) ONLY include items with an explicit numeric price > 0 and valid URL from the search data (never invent prices or URLs). Exclude used/refurbished. '
