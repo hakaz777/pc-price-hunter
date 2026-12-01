@@ -109,7 +109,7 @@ def ship_cost(val) -> float:
 
 def is_clean(title: str, url: str, prebuilt_only: bool = False) -> bool:
     tl, ul = title.strip().lower(), url.strip().lower()
-        if not ul.startswith("http"):
+    if not ul.startswith("http"):
         return False
     if any(b in ul for b in BAD_HOSTS) or any(cp in ul for cp in CAT_PATHS) or any(w in tl for w in BAD_WORDS):
         return False
